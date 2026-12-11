@@ -56,9 +56,9 @@ jobs:
         run: pnpm release:check
 
       - name: Run Chromium browser tests
-        run: pnpm test:browser
-        env:
-          CHROMIUM_PATH: google-chrome
+        run: |
+          chrome="$(command -v google-chrome)"
+          CHROMIUM_PATH="$chrome" pnpm test:browser
 
   packed-consumers:
     name: Packed npm and pnpm consumers
@@ -86,6 +86,6 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Pack and verify npm and pnpm consumers
-        run: pnpm test:pack
-        env:
-          CHROMIUM_PATH: google-chrome
+        run: |
+          chrome="$(command -v google-chrome)"
+          CHROMIUM_PATH="$chrome" pnpm test:pack

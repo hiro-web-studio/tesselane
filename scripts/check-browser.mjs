@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   mkdtemp,
   readdir,
@@ -324,22 +325,32 @@ function createCdpClient(socketUrl) {
   };
 }
 
+function hasExited(child) {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
+async function waitForExit(child, timeout) {
+  if (hasExited(child)) return true;
+
+  const signal = AbortSignal.timeout(timeout);
+  try {
+    await once(child, "exit", { signal });
+    return true;
+  } catch (error) {
+    if (signal.aborted && error.name === "AbortError") return false;
+    throw error;
+  }
+}
+
 async function stop(child) {
-  if (child.exitCode !== null) return;
+  if (hasExited(child)) return;
 
   child.kill("SIGTERM");
+  if (await waitForExit(child, 5000)) return;
 
-  await Promise.race([
-    new Promise((resolvePromise) =>
-      child.once("exit", resolvePromise)
-    ),
-    new Promise((resolvePromise) =>
-      setTimeout(resolvePromise, 1000)
-    ),
-  ]);
-
-  if (child.exitCode === null) {
-    child.kill("SIGKILL");
+  child.kill("SIGKILL");
+  if (!(await waitForExit(child, 5000))) {
+    throw new Error(`Process ${child.pid} did not exit after SIGKILL`);
   }
 }
 
@@ -940,10 +951,17 @@ try {
 } finally {
   client?.close();
 
-  if (browser) {
-    await stop(browser);
+  try {
+    if (browser) {
+      await stop(browser);
+    }
+    await rm(profile, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
+  } finally {
+    await stop(productionServer);
   }
-
-  await stop(productionServer);
-  await rm(profile, { recursive: true, force: true });
 }
