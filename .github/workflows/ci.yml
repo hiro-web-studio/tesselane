@@ -1,0 +1,91 @@
+name: TESSELANE CI
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint, format, test, check, and browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run lint
+        run: pnpm lint
+
+      - name: Check repository formatting
+        run: pnpm format:check
+
+      - name: Run unit and integration tests
+        run: pnpm test
+
+      # The full suite already covers SSR on Node 24.
+      - name: Smoke test the Node.js 22.12.0 runtime
+        run: npm exec --yes --package=node@22.12.0 -- node --test tests/cli.test.mjs tests/ssr-node.test.mjs tests/ssr-functions.test.mjs
+
+      - name: Run project type and output checks
+        run: pnpm check
+
+      - name: Check package release guards
+        run: pnpm release:check
+
+      - name: Run Chromium browser tests
+        run: pnpm test:browser
+        env:
+          CHROMIUM_PATH: google-chrome
+
+  packed-consumers:
+    name: Packed npm and pnpm consumers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Pack and verify npm and pnpm consumers
+        run: pnpm test:pack
+        env:
+          CHROMIUM_PATH: google-chrome

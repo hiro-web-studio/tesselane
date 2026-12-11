@@ -1,0 +1,4 @@
+{
+  "extends": "@tesselane/react/tsconfigs/react",
+  "include": ["src", "tesselane.config.ts"]
+}

@@ -1,0 +1,86 @@
+{
+  "name": "tesselane",
+  "version": "1.0.0",
+  "description": "UI-agnostic core for the TESSELANE web framework.",
+  "type": "module",
+  "sideEffects": false,
+  "license": "MIT",
+  "homepage": "https://tesselane.dev/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hiro-web-studio/tesselane.git",
+    "directory": "packages/tesselane"
+  },
+  "bugs": "https://github.com/hiro-web-studio/tesselane/issues",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "tesselane": "./dist/cli/index.js"
+  },
+  "exports": {
+    "./dom": {
+      "types": "./dist/dom/index.d.ts",
+      "import": "./dist/dom/index.js"
+    },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./config": {
+      "types": "./dist/config/index.d.ts",
+      "import": "./dist/config/index.js"
+    },
+    "./integration": {
+      "types": "./dist/integration.d.ts",
+      "import": "./dist/integration.js"
+    },
+    "./metadata": {
+      "types": "./dist/metadata.d.ts",
+      "import": "./dist/metadata.js"
+    },
+    "./router": {
+      "types": "./dist/router.d.ts",
+      "import": "./dist/router.js"
+    },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js"
+    },
+    "./adapter/node": {
+      "types": "./dist/adapters/node.d.ts",
+      "import": "./dist/adapters/node.js"
+    },
+    "./tsconfigs/base": "./tsconfigs/base.json",
+    "./tsconfigs/strict": "./tsconfigs/strict.json"
+  },
+  "files": [
+    "dist",
+    "tsconfigs",
+    "README.md",
+    "scripts"
+  ],
+  "scripts": {
+    "clean": "node scripts/clean-dist.mjs",
+    "build": "pnpm run clean && tsc -p tsconfig.json && node scripts/generate-lucide.mjs",
+    "prepack": "pnpm run build",
+    "prepublishOnly": "node scripts/release-guard.mjs --publish"
+  },
+  "dependencies": {
+    "css-tree": "^3.2.1",
+    "image-size": "^2.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.6"
+  },
+  "devDependencies": {
+    "@lucide/icons": "1.89.0",
+    "@types/css-tree": "^3.2.0",
+    "@types/node": "^26.6.6"
+  }
+}

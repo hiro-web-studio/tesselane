@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Generated build and test output
+dist/
+coverage/
+*.tsbuildinfo
+.pack/
+*.tgz
+
+# Local environment files and secrets
+.env
+.env.*
+!.env.example
+
+# Logs and macOS metadata
+*.log
+.DS_Store
+
+# Local backup files
+*.backup

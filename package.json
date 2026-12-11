@@ -1,0 +1,30 @@
+{
+  "name": "tesselane-monorepo",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "build": "pnpm --filter tesselane run build && pnpm --filter @tesselane/react run build",
+    "check": "pnpm run build && pnpm --filter tesselane-example-react run build && pnpm --filter tesselane-example-react run check",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "test": "pnpm run build && node --test tests/*.test.mjs && node scripts/check-static-assets.mjs",
+    "test:ssr": "pnpm run build && node --test tests/ssr-node.test.mjs tests/ssr-dev.test.mjs tests/ssr-loader.test.mjs tests/ssr-response.test.mjs tests/ssr-navigation.test.mjs tests/ssr-api.test.mjs tests/ssr-functions.test.mjs",
+    "test:static-assets": "pnpm run build && node scripts/check-static-assets.mjs",
+    "test:browser": "pnpm run build && pnpm --filter tesselane-example-react run build && node scripts/check-browser.mjs && node scripts/check-dev-browser.mjs && node scripts/check-ssr-navigation-browser.mjs && node scripts/check-tesselane-browser.mjs && node scripts/check-tesselane-utilities-browser.mjs && node scripts/check-tesselane-responsive-browser.mjs && node scripts/check-tesselane-column-cqi-browser.mjs && node scripts/check-tesselane-dom-foundation-browser.mjs && node scripts/check-tesselane-ui-boundary-browser.mjs && node scripts/check-tesselane-list-browser.mjs && node scripts/check-tesselane-basic-ui-browser.mjs && node scripts/check-tesselane-text-browser.mjs && node scripts/check-tesselane-heading-browser.mjs && node scripts/check-tesselane-inline-nesting-browser.mjs && node scripts/check-tesselane-media-browser.mjs && node scripts/check-tesselane-icon-browser.mjs && node scripts/check-tesselane-form-browser.mjs && node scripts/check-tesselane-dynamic-browser.mjs && node scripts/check-tesselane-body-container.mjs && node scripts/check-tesselane-positioning-browser.mjs && node scripts/check-tesselane-background-browser.mjs && node scripts/check-static-document-browser.mjs && node scripts/check-islands-browser.mjs && node scripts/check-tesselane-formal-islands-browser.mjs",
+    "test:browser:release": "pnpm run build && node scripts/check-release-engines.mjs",
+    "test:pack": "pnpm run build && node scripts/check-packed-consumers.mjs",
+    "release:check": "node packages/tesselane/scripts/release-guard.mjs && node packages/react/scripts/release-guard.mjs",
+    "measure:tesselane": "pnpm run build && node scripts/measure-tesselane-output.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@tesselane/react": "workspace:*",
+    "playwright": "1.62.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "4.3.5",
+    "tesselane": "workspace:*"
+  }
+}

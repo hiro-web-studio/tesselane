@@ -1,0 +1,7 @@
+{
+  "extends": "tesselane/tsconfigs/strict",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "types": ["@tesselane/react/client"]
+  }
+}
