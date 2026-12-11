@@ -2,6 +2,7 @@
 // (Chromium, Firefox, WebKit) when it can be resolved through NODE_PATH, and
 // Chromium through the DevTools protocol (CHROMIUM_PATH) otherwise.
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -38,11 +39,42 @@ export async function waitFor(check, description, attempts = 150) {
   throw new Error(description + " timed out" + (lastError ? ": " + lastError.message : ""));
 }
 
+function hasExited(child) {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
+async function waitForExit(child, timeout) {
+  if (hasExited(child)) return true;
+
+  const signal = AbortSignal.timeout(timeout);
+  try {
+    await once(child, "exit", { signal });
+    return true;
+  } catch (error) {
+    if (signal.aborted && error.name === "AbortError") return false;
+    throw error;
+  }
+}
+
 export async function stop(child) {
-  if (!child || child.exitCode !== null) return;
+  if (!child || hasExited(child)) return;
+
   child.kill("SIGTERM");
-  await Promise.race([new Promise((r) => child.once("exit", r)), sleep(1000)]);
-  if (child.exitCode === null) child.kill("SIGKILL");
+  if (await waitForExit(child, 5000)) return;
+
+  child.kill("SIGKILL");
+  if (!(await waitForExit(child, 5000))) {
+    throw new Error(`Process ${child.pid} did not exit after SIGKILL`);
+  }
+}
+
+export async function removeChromiumProfile(profile) {
+  await rm(profile, {
+    recursive: true,
+    force: true,
+    maxRetries: 5,
+    retryDelay: 100,
+  });
 }
 
 /** Playwright page as a driver. */
@@ -193,7 +225,7 @@ export async function cdpDriver({ measure = false } = {}) {
     async close() {
       socket.close();
       await stop(browser);
-      await rm(profile, { recursive: true, force: true });
+      await removeChromiumProfile(profile);
     },
   };
 }

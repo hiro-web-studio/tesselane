@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 import {
   mkdtemp,
   readdir,
   readFile,
-  rm,
   stat,
 } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeChromiumProfile, stop } from "./lib/browser-drivers.mjs";
 
 const repositoryRoot = dirname(
   fileURLToPath(new URL("../package.json", import.meta.url))
@@ -323,35 +322,6 @@ function createCdpClient(socketUrl) {
       socket.close();
     },
   };
-}
-
-function hasExited(child) {
-  return child.exitCode !== null || child.signalCode !== null;
-}
-
-async function waitForExit(child, timeout) {
-  if (hasExited(child)) return true;
-
-  const signal = AbortSignal.timeout(timeout);
-  try {
-    await once(child, "exit", { signal });
-    return true;
-  } catch (error) {
-    if (signal.aborted && error.name === "AbortError") return false;
-    throw error;
-  }
-}
-
-async function stop(child) {
-  if (hasExited(child)) return;
-
-  child.kill("SIGTERM");
-  if (await waitForExit(child, 5000)) return;
-
-  child.kill("SIGKILL");
-  if (!(await waitForExit(child, 5000))) {
-    throw new Error(`Process ${child.pid} did not exit after SIGKILL`);
-  }
 }
 
 const profile = await mkdtemp(
@@ -952,15 +922,8 @@ try {
   client?.close();
 
   try {
-    if (browser) {
-      await stop(browser);
-    }
-    await rm(profile, {
-      recursive: true,
-      force: true,
-      maxRetries: 5,
-      retryDelay: 100,
-    });
+    await stop(browser);
+    await removeChromiumProfile(profile);
   } finally {
     await stop(productionServer);
   }

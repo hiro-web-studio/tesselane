@@ -5,7 +5,7 @@
 // SSG, SSR + hydration, and the development server (config HMR).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +19,7 @@ import {
   repositoryRoot,
 } from "../tests/helpers/project-fixture.mjs";
 import { tailwindCss, tailwindVersion } from "../tests/helpers/tailwind-reference.mjs";
+import { removeChromiumProfile, stop } from "./lib/browser-drivers.mjs";
 
 const chromium = process.env.CHROMIUM_PATH ?? "chromium";
 const cli = join(repositoryRoot, "packages", "tesselane", "dist", "cli", "index.js");
@@ -122,13 +123,6 @@ async function waitFor(check, description, attempts = 100) {
     await sleep(100);
   }
   throw new Error(description + " timed out" + (lastError ? ": " + lastError.message : ""));
-}
-
-async function stop(child) {
-  if (!child || child.exitCode !== null) return;
-  child.kill("SIGTERM");
-  await Promise.race([new Promise((r) => child.once("exit", r)), sleep(1000)]);
-  if (child.exitCode === null) child.kill("SIGKILL");
 }
 
 function createCdpClient(socketUrl) {
@@ -459,6 +453,6 @@ try {
   await stop(browser);
   await dev?.close();
   await stop(server);
-  if (profile) await rm(profile, { recursive: true, force: true });
+  if (profile) await removeChromiumProfile(profile);
   if (root) await removeTesselaneProject(root);
 }

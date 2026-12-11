@@ -2,7 +2,7 @@
 // against `tesselane dev` and the production Node server.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +31,7 @@ import {
   navigationFiles,
   navigationSecret,
 } from "../tests/helpers/ssr-navigation-fixture.mjs";
+import { removeChromiumProfile, stop } from "./lib/browser-drivers.mjs";
 
 const chromium = process.env.CHROMIUM_PATH ?? "chromium";
 const cli = join(
@@ -84,21 +85,6 @@ async function waitFor(check, description, attempts = 100) {
         ? ": " + lastError.message
         : "")
   );
-}
-
-async function stop(child) {
-  if (!child || child.exitCode !== null) return;
-
-  child.kill("SIGTERM");
-
-  await Promise.race([
-    new Promise((resolvePromise) =>
-      child.once("exit", resolvePromise)
-    ),
-    sleep(1000),
-  ]);
-
-  if (child.exitCode === null) child.kill("SIGKILL");
 }
 
 function createCdpClient(socketUrl) {
@@ -903,7 +889,7 @@ try {
   await dev?.close();
   await stop(production);
   if (profile) {
-    await rm(profile, { recursive: true, force: true });
+    await removeChromiumProfile(profile);
   }
   if (root) await removeTesselaneProject(root);
 }

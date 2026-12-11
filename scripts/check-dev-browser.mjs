@@ -17,6 +17,7 @@ import {
   removeTesselaneProject,
   repositoryRoot,
 } from "../tests/helpers/project-fixture.mjs";
+import { stop } from "./lib/browser-drivers.mjs";
 
 const chromium = process.env.CHROMIUM_PATH ?? "chromium";
 
@@ -131,25 +132,6 @@ function createCdpClient(socketUrl) {
       socket.close();
     },
   };
-}
-
-async function stop(child) {
-  if (!child || child.exitCode !== null) return;
-
-  child.kill("SIGTERM");
-
-  await Promise.race([
-    new Promise((resolvePromise) =>
-      child.once("exit", resolvePromise)
-    ),
-    new Promise((resolvePromise) =>
-      setTimeout(resolvePromise, 1000)
-    ),
-  ]);
-
-  if (child.exitCode === null) {
-    child.kill("SIGKILL");
-  }
 }
 
 async function evaluate(client, expression) {
