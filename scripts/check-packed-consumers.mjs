@@ -4,8 +4,8 @@ import {
   access,
   mkdir,
   mkdtemp,
-  readFile,
   readdir,
+  readFile,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { stop } from "./lib/browser-drivers.mjs";
 
 const repositoryRoot = dirname(
   fileURLToPath(new URL("../package.json", import.meta.url))
@@ -56,25 +57,6 @@ function run(command, args, options = {}) {
       );
     });
   });
-}
-
-async function stop(child) {
-  if (!child || child.exitCode !== null) return;
-
-  child.kill("SIGTERM");
-
-  await Promise.race([
-    new Promise((resolvePromise) =>
-      child.once("exit", resolvePromise)
-    ),
-    new Promise((resolvePromise) =>
-      setTimeout(resolvePromise, 1000)
-    ),
-  ]);
-
-  if (child.exitCode === null) {
-    child.kill("SIGKILL");
-  }
 }
 
 async function waitFor(check, description) {

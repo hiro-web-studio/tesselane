@@ -25,6 +25,7 @@ const sidecar = join(root, "src/routes/document.server.ts");
 const dist = join(root, "dist");
 const children = [];
 const browsers = [];
+const failures = [];
 let output = "";
 
 function build() {
@@ -214,19 +215,35 @@ try {
   const added = join(root, "src/routes/added");
   await writeFile(added + ".server.ts", 'export const hydration = "none";');
   await writeFile(added + ".tsx", "export default () => <h1>Added document</h1>;");
-  await page.goto(devOrigin + "/added");
-  await heading(page, "/added", "Added document");
-  assert.equal(await page.evaluate(noRuntime), true);
+  const addedUrl = devOrigin + "/added";
+  await waitFor(async () => {
+    const response = await fetch(addedUrl, { headers: { accept: "text/html" } });
+    return response.ok && (await response.text()).includes("<h1>Added document</h1>");
+  }, "new static document route available");
+  // Route creation can reload the open document while it is navigating away.
+  const addedPage = await browser();
+  await addedPage.goto(addedUrl);
+  await heading(addedPage, "/added", "Added document");
+  assert.equal(await addedPage.evaluate(noRuntime), true);
   await rm(added + ".tsx");
-  await heading(page, "/added", "Missing document fixture");
+  await heading(addedPage, "/added", "Missing document fixture");
   assert.deepEqual(normal.errors, []);
   assert.deepEqual(page.errors, []);
-  console.log("Chromium static documents: network, rendering, navigation and dev updates passed");
+  assert.deepEqual(addedPage.errors, []);
 } catch (error) {
   console.error(output);
-  throw error;
-} finally {
-  await Promise.allSettled(browsers.map(driver => driver.close()));
-  await Promise.all(children.map(stop));
-  await removeTesselaneProject(root);
+  failures.push(error);
 }
+const cleanup = await Promise.allSettled([
+  ...browsers.map(driver => driver.close()),
+  ...children.map(stop),
+]);
+for (const result of cleanup) if (result.status === "rejected") failures.push(result.reason);
+try {
+  await removeTesselaneProject(root);
+} catch (error) {
+  failures.push(error);
+}
+if (failures.length === 1) throw failures[0];
+if (failures.length > 1) throw new AggregateError(failures, "Static document browser check failed");
+console.log("Chromium static documents: network, rendering, navigation and dev updates passed");

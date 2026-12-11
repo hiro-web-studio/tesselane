@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeChromiumProfile, stop } from "./lib/browser-drivers.mjs";
+import { createCdpClient } from "./lib/cdp-client.mjs";
 
 const repositoryRoot = dirname(
   fileURLToPath(new URL("../package.json", import.meta.url))
@@ -252,76 +253,6 @@ async function waitFor(check, description) {
         : ""
     }`
   );
-}
-
-function createCdpClient(socketUrl) {
-  const socket = new WebSocket(socketUrl);
-  const pending = new Map();
-  const listeners = new Map();
-  let nextId = 1;
-
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data));
-
-    if (message.id) {
-      const handler = pending.get(message.id);
-      pending.delete(message.id);
-
-      if (message.error) {
-        handler?.reject(
-          new Error(message.error.message)
-        );
-      } else {
-        handler?.resolve(message.result);
-      }
-
-      return;
-    }
-
-    for (const listener of listeners.get(message.method) ?? []) {
-      listener(message.params);
-    }
-  });
-
-  const opened = new Promise((resolvePromise, reject) => {
-    socket.addEventListener("open", resolvePromise, {
-      once: true,
-    });
-    socket.addEventListener("error", reject, {
-      once: true,
-    });
-  });
-
-  return {
-    opened,
-
-    send(method, params = {}) {
-      const id = nextId++;
-
-      return new Promise((resolvePromise, reject) => {
-        pending.set(id, {
-          resolve: resolvePromise,
-          reject,
-        });
-
-        socket.send(JSON.stringify({
-          id,
-          method,
-          params,
-        }));
-      });
-    },
-
-    on(method, listener) {
-      const methodListeners = listeners.get(method) ?? [];
-      methodListeners.push(listener);
-      listeners.set(method, methodListeners);
-    },
-
-    close() {
-      socket.close();
-    },
-  };
 }
 
 const profile = await mkdtemp(

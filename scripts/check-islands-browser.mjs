@@ -183,8 +183,15 @@ try {
   await serve("dev", devOrigin);
   await driver.goto(devOrigin + "/counter");
   await pathReady(driver, "/counter", ready(1));
-  await button(driver, 0);
-  await waitFor(() => driver.evaluate(textAt("Count 3")), "dev counter click");
+  // Vite can reload the first dev document after optimizing react-dom/client.
+  await waitFor(() => driver.evaluate(`(() => {
+    const counter = document.querySelector("button[data-ready]");
+    if (counter?.textContent === "Count 2" && !counter.dataset.testClicked) {
+      counter.dataset.testClicked = "true";
+      counter.click();
+    }
+    return counter?.textContent === "Count 3";
+  })()`), "dev counter click");
   await writeFile(join(root, "src/islands/Counter.tsx"), islandFiles["src/islands/Counter.tsx"].replace("Count {number}", "Total {number}"));
   await waitFor(() => driver.evaluate(`${textAt("Total 2")} && ${ready(1)}`), "island source HMR");
   await writeFile(join(root, "src/Body.tsx"), islandFiles["src/Body.tsx"].replace("Shared body", "Updated body"));
@@ -195,10 +202,20 @@ try {
   const old = await driver.evaluate(spacing);
   await writeFile(join(root, "tesselane.config.ts"), config(8));
   await waitFor(async () => (await driver.evaluate(spacing)) !== old, "config HMR");
+  // Adding routes reloads open dev documents. Open the new route in a fresh
+  // browser so its navigation cannot race a reload of the previous route.
+  await driver.close();
+  driver = undefined;
   await writeFile(join(root, "src/islands/Extra.tsx"), islandFiles["src/islands/Copy.tsx"]);
   await writeFile(join(root, "src/routes/new.server.ts"), 'export const hydration = "islands";');
   await writeFile(join(root, "src/routes/new.tsx"), islandFiles["src/routes/copy.tsx"].replaceAll("islands/Copy", "islands/Extra"));
-  await driver.goto(devOrigin + "/new");
+  const newUrl = devOrigin + "/new";
+  await waitFor(async () => {
+    const response = await fetch(newUrl, { headers: { accept: "text/html" } });
+    return response.ok && (await response.text()).includes("data-tsl-island");
+  }, "new island route available");
+  driver = await cdpDriver({ measure: true });
+  await driver.goto(newUrl);
   await pathReady(driver, "/new", ready(1));
   await writeFile(join(root, "src/routes/new.tsx"), islandFiles["src/routes/empty.tsx"]);
   await waitFor(() => driver.evaluate('!document.querySelector("[data-tsl-island]")'), "island removal");
@@ -207,7 +224,6 @@ try {
   await rm(join(root, "src/routes/new.server.ts"));
   await waitFor(() => driver.evaluate(textAt("Missing island fixture")), "route removal");
   assert.deepEqual(driver.errors, []);
-  console.log("Chromium islands: isolated roots, props, CSS, clipboard, navigation, zero JS, and dev updates passed");
 } catch (error) {
   console.error(output);
   if (driver) {
@@ -218,7 +234,14 @@ try {
   }
   throw error;
 } finally {
-  await driver?.close();
-  for (const child of children) await stop(child);
-  await removeTesselaneProject(root);
+  try {
+    await driver?.close();
+  } finally {
+    try {
+      await Promise.all(children.map(stop));
+    } finally {
+      await removeTesselaneProject(root);
+    }
+  }
 }
+console.log("Chromium islands: isolated roots, props, CSS, clipboard, navigation, zero JS, and dev updates passed");

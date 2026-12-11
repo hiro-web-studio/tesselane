@@ -5,8 +5,8 @@
 //
 //   CHROMIUM_PATH=... PLAYWRIGHT_BROWSERS_PATH=... node scripts/check-tesselane-body-container.mjs
 //
-// Uses Playwright when it can be resolved (NODE_PATH); an engine that cannot
-// be launched is reported as NOT VERIFIED instead of failing silently.
+// Optional engines that cannot launch are reported as NOT VERIFIED.
+// An explicitly configured Chromium is required.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
@@ -16,7 +16,8 @@ const require = createRequire(import.meta.url);
 let playwright;
 try {
   playwright = require("playwright");
-} catch {
+} catch (error) {
+  if (process.env.CHROMIUM_PATH) throw error;
   console.log("TESSELANE body container: NOT VERIFIED (Playwright is not available)");
   process.exit(0);
 }
@@ -154,6 +155,7 @@ for (const [name, engine, options] of engines) {
   try {
     browser = await engine.launch(options.executablePath ? options : {});
   } catch (error) {
+    if (name === "chromium" && process.env.CHROMIUM_PATH) throw error;
     unverified.push(name);
     console.log(`TESSELANE body container (${name}): NOT VERIFIED — ${error.message.split("\n")[0]}`);
     continue;

@@ -17,6 +17,7 @@ import {
   repositoryRoot,
 } from "../tests/helpers/project-fixture.mjs";
 import { removeChromiumProfile, stop } from "./lib/browser-drivers.mjs";
+import { createCdpClient } from "./lib/cdp-client.mjs";
 
 const chromium = process.env.CHROMIUM_PATH ?? "chromium";
 const cli = join(repositoryRoot, "packages", "tesselane", "dist", "cli", "index.js");
@@ -45,43 +46,6 @@ async function waitFor(check, description, attempts = 100) {
     await sleep(100);
   }
   throw new Error(description + " timed out" + (lastError ? ": " + lastError.message : ""));
-}
-
-function createCdpClient(socketUrl) {
-  const socket = new WebSocket(socketUrl);
-  const pending = new Map();
-  const listeners = new Map();
-  let nextId = 1;
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data));
-    if (message.id) {
-      const handler = pending.get(message.id);
-      pending.delete(message.id);
-      if (message.error) handler?.reject(new Error(message.error.message));
-      else handler?.resolve(message.result);
-      return;
-    }
-    for (const listener of listeners.get(message.method) ?? []) listener(message.params);
-  });
-  return {
-    opened: new Promise((resolvePromise, reject) => {
-      socket.addEventListener("open", resolvePromise, { once: true });
-      socket.addEventListener("error", reject, { once: true });
-    }),
-    send(method, params = {}) {
-      const id = nextId++;
-      return new Promise((resolvePromise, reject) => {
-        pending.set(id, { resolve: resolvePromise, reject });
-        socket.send(JSON.stringify({ id, method, params }));
-      });
-    },
-    on(method, listener) {
-      listeners.set(method, [...(listeners.get(method) ?? []), listener]);
-    },
-    close() {
-      socket.close();
-    },
-  };
 }
 
 let client;

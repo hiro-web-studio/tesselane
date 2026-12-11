@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createCdpClient } from "./cdp-client.mjs";
 
 const require = createRequire(import.meta.url);
 export const sleep = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
@@ -57,7 +58,7 @@ async function waitForExit(child, timeout) {
 }
 
 export async function stop(child) {
-  if (!child || hasExited(child)) return;
+  if (!child?.pid || hasExited(child)) return;
 
   child.kill("SIGTERM");
   if (await waitForExit(child, 5000)) return;
@@ -83,8 +84,14 @@ export async function playwrightDriver(engine, name, { showScrollbars = false, o
     ? { executablePath: process.env.CHROMIUM_PATH, args: [hoverFlag, ...(overlayScrollbars ? ["--enable-features=OverlayScrollbar"] : [])],
       ...(showScrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {}) }
     : {});
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  const tab = await context.newPage();
+  let tab;
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    tab = await context.newPage();
+  } catch (error) {
+    await browser.close();
+    throw error;
+  }
   const errors = [];
   tab.on("pageerror", (error) => errors.push(error.message));
   tab.on("console", (message) => {
@@ -119,56 +126,63 @@ export async function cdpDriver({ measure = false } = {}) {
     "--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${debugPort}`,
     `--user-data-dir=${profile}`, "about:blank",
   ], { stdio: ["ignore", "ignore", "pipe"] });
-  const target = await waitFor(async () =>
-    (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()).find((item) => item.type === "page"), "DevTools");
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  const pending = new Map();
+  const stderr = [];
+  browser.stderr.on("data", chunk => stderr.push(String(chunk)));
+  let client;
   const errors = [];
   const requests = [];
-  let nextId = 1;
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data));
-    if (message.id) {
-      const handler = pending.get(message.id);
-      pending.delete(message.id);
-      if (message.error) handler?.reject(new Error(message.error.message));
-      else handler?.resolve(message.result);
-    } else if (message.method === "Runtime.exceptionThrown") {
-      errors.push(message.params.exceptionDetails?.text);
-    } else if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") {
-      errors.push(message.params.args.map((arg) => arg.value ?? arg.description).join(" "));
-    } else if (message.method === "Network.requestWillBeSent") {
-      requests.push({ type: message.params.type, url: message.params.request.url });
+  const send = (method, params) => client.send(method, params);
+  const close = async () => {
+    try {
+      client?.close();
+    } finally {
+      await stop(browser);
+      await removeChromiumProfile(profile);
     }
-  });
-  await new Promise((resolvePromise, reject) => {
-    socket.addEventListener("open", resolvePromise, { once: true });
-    socket.addEventListener("error", reject, { once: true });
-  });
-  const send = (method, params = {}) => new Promise((resolvePromise, reject) => {
-    const id = nextId++;
-    pending.set(id, { resolve: resolvePromise, reject });
-    socket.send(JSON.stringify({ id, method, params }));
-  });
+  };
   const evaluate = async (expression) => {
     const result = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     return result.result.value;
   };
-  await send("Page.enable");
-  await send("Runtime.enable");
-  if (measure) {
-    await send("Network.enable");
-    await send("Network.setCacheDisabled", { cacheDisabled: true });
-    await send("Performance.enable");
-  }
   let width = 1280;
   let colorScheme = "light";
   const emulate = async () => {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
     await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: colorScheme }] });
   };
-  await emulate();
+  try {
+    await once(browser, "spawn");
+    const target = await waitFor(async () => {
+      const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+      return (await response.json()).find(item => item.type === "page");
+    }, "DevTools");
+    client = createCdpClient(target.webSocketDebuggerUrl);
+    client.on("Runtime.exceptionThrown", event => errors.push(event.exceptionDetails?.text));
+    client.on("Runtime.consoleAPICalled", event => {
+      if (event.type === "error") errors.push(event.args.map(arg => arg.value ?? arg.description).join(" "));
+    });
+    client.on("Network.requestWillBeSent", event => {
+      requests.push({ type: event.type, url: event.request.url });
+    });
+    await client.opened;
+    await send("Page.enable");
+    await send("Runtime.enable");
+    if (measure) {
+      await send("Network.enable");
+      await send("Network.setCacheDisabled", { cacheDisabled: true });
+      await send("Performance.enable");
+    }
+    await emulate();
+  } catch (error) {
+    if (stderr.length) console.error(stderr.join(""));
+    try {
+      await close();
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], "CDP startup and cleanup failed");
+    }
+    throw error;
+  }
   return {
     name: "chromium (DevTools protocol)", errors, evaluate, requests,
     async allowClipboard(origin) {
@@ -222,11 +236,7 @@ export async function cdpDriver({ measure = false } = {}) {
       await send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", text, ...event });
       await send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
     },
-    async close() {
-      socket.close();
-      await stop(browser);
-      await removeChromiumProfile(profile);
-    },
+    close,
   };
 }
 
